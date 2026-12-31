@@ -42,14 +42,15 @@ export interface LsResult {
 export async function ls(folder_id: FolderId = -1, folderFirst = true): Promise<LsResult> {
   const [res1, res2] = await Promise.all([lsDir(folder_id), lsFile(folder_id)])
 
-  const folders =
-    res1.text?.map(value => ({
-      name: value.name,
-      type: URLType.folder,
-      id: `${value.fol_id}`,
-      source: value,
-    })) || []
-  const files = res2.map(value => ({
+  const dirText = Array.isArray(res1?.text) ? res1.text : []
+  const dirInfo = Array.isArray(res1?.info) ? res1.info : []
+  const folders = dirText.map(value => ({
+    name: value.name,
+    type: URLType.folder,
+    id: `${value.fol_id}`,
+    source: value,
+  }))
+  const files = (Array.isArray(res2) ? res2 : []).map(value => ({
     name: value.name_all,
     type: URLType.file,
     id: `${value.id}`,
@@ -61,7 +62,7 @@ export async function ls(folder_id: FolderId = -1, folderFirst = true): Promise<
   }))
 
   return {
-    info: res1.info,
+    info: dirInfo,
     text: folderFirst ? [...folders, ...files] : [...files, ...folders],
   }
 }
@@ -75,16 +76,15 @@ export async function lsFile(folder_id: FolderId) {
   let next = true
   const fileList: Task5Res['text'] = []
   do {
-    const {text} = await http.request
+    const res = await http.request
       .post(config.more.url?.replace(/^\//, ''), {
         form: {task: 5, folder_id, pg: pg++, vei: config.more.data?.vei} as Task5,
       })
       .json<Task5Res>()
+    const text = Array.isArray(res?.text) ? res.text : []
     // todo: 蓝奏分页数量：api：18，分享页：50
-    next = Array.isArray(text) && text.length >= 18
-    if (Array.isArray(text)) {
-      fileList.push(...text)
-    }
+    next = text.length >= 18
+    fileList.push(...text)
   } while (next)
 
   return fileList
@@ -95,7 +95,12 @@ export async function lsFile(folder_id: FolderId) {
  * cookie
  */
 export async function lsDir(folder_id: FolderId) {
-  return http.request.post('doupload.php', {form: {task: 47, folder_id} as Task47}).json<Task47Res>()
+  const res = await http.request.post('doupload.php', {form: {task: 47, folder_id} as Task47}).json<Task47Res>()
+  return {
+    ...(res || {}),
+    info: Array.isArray(res?.info) ? res.info : [],
+    text: Array.isArray(res?.text) ? res.text : [],
+  } as Task47Res
 }
 
 export interface LsShareObject {

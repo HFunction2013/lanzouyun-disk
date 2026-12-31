@@ -7,14 +7,26 @@ import {autoUpdater} from 'electron-updater'
 export default class AppWindow {
   public win: BrowserWindow
   public closeable = false
+  private manualUpdateCheck = false
 
   constructor() {
     this.createWindow()
     this.initAutoUpdater()
   }
 
+  private getDialogWindow() {
+    return this.win && !this.win.isDestroyed() ? this.win : null
+  }
+
+  private showMessageBox(options: Electron.MessageBoxOptions) {
+    const win = this.getDialogWindow()
+    return win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)
+  }
+
   private initAutoUpdater() {
-    if (is.production()) {
+    if (!is.production()) return
+
+    try {
       // 设置自动更新日志
       autoUpdater.logger = {
         info: message => console.log(message),
@@ -23,27 +35,22 @@ export default class AppWindow {
         debug: message => console.debug(message),
       }
 
-      // 检查更新
-      autoUpdater.checkForUpdates().catch(error => {
-        console.error('更新检查失败:', error)
-      })
-
       // 监听更新事件
       autoUpdater.on('update-available', info => {
         console.log('有可用更新:', info)
-        dialog
-          .showMessageBox(this.win, {
-            type: 'info',
-            title: '更新提示',
-            message: '发现新版本',
-            detail: `当前版本: ${app.getVersion()}\n最新版本: ${info.version}\n\n更新内容:\n${info.releaseNotes || ''}`,
-            buttons: ['立即更新', '稍后再说'],
-          })
+        this.showMessageBox({
+          type: 'info',
+          title: '更新提示',
+          message: '发现新版本',
+          detail: `当前版本: ${app.getVersion()}\n最新版本: ${info.version}\n\n更新内容:\n${info.releaseNotes || ''}`,
+          buttons: ['立即更新', '稍后再说'],
+        })
           .then(({response}) => {
             if (response === 0) {
-              autoUpdater.downloadUpdate()
+              autoUpdater.downloadUpdate().catch(error => console.error('下载更新失败:', error))
             }
           })
+          .catch(error => console.error('显示更新提示失败:', error))
       })
 
       autoUpdater.on('update-not-available', () => {
@@ -52,34 +59,53 @@ export default class AppWindow {
 
       autoUpdater.on('update-downloaded', info => {
         console.log('更新下载完成:', info)
-        dialog
-          .showMessageBox(this.win, {
-            type: 'info',
-            title: '更新提示',
-            message: '更新已下载完成',
-            detail: '应用将重启以安装更新',
-            buttons: ['立即重启', '稍后重启'],
-          })
+        this.showMessageBox({
+          type: 'info',
+          title: '更新提示',
+          message: '更新已下载完成',
+          detail: '应用将重启以安装更新',
+          buttons: ['立即重启', '稍后重启'],
+        })
           .then(({response}) => {
             if (response === 0) {
               autoUpdater.quitAndInstall()
             }
           })
+          .catch(error => console.error('显示更新完成提示失败:', error))
       })
 
       autoUpdater.on('error', error => {
         console.error('更新错误:', error)
-        dialog.showErrorBox('更新错误', `更新过程中发生错误: ${error.message}`)
+        // 启动时的自动检查失败只记录日志，只有手动检查失败才提示用户
+        if (this.manualUpdateCheck) {
+          this.manualUpdateCheck = false
+          dialog.showErrorBox('更新错误', `更新过程中发生错误: ${error.message}`)
+        }
       })
+
+      // 启动后延迟检查更新，失败时不打扰用户
+      setTimeout(() => {
+        if (!this.win || this.win.isDestroyed()) return
+        autoUpdater.checkForUpdates().catch(error => console.error('自动检查更新失败:', error))
+      }, 5000)
+    } catch (error) {
+      console.error('初始化更新检查失败:', error)
     }
   }
 
   // 手动检查更新方法
   public checkForUpdates() {
-    if (is.production()) {
-      return autoUpdater.checkForUpdates()
+    if (!is.production()) {
+      return Promise.resolve()
     }
-    return Promise.resolve()
+    this.manualUpdateCheck = true
+    return autoUpdater.checkForUpdates().catch(error => {
+      console.error('检查更新失败:', error)
+      if (this.manualUpdateCheck) {
+        this.manualUpdateCheck = false
+        dialog.showErrorBox('更新错误', `检查更新失败: ${error.message}`)
+      }
+    })
   }
 
   private createWindow() {
@@ -98,7 +124,7 @@ export default class AppWindow {
 
     enable(this.win.webContents)
 
-    this.win.on('ready-to-show', () => this.win.show())
+    this.win.on('ready-to-show', () => this.win && this.win.show())
     this.win.on('closed', () => (this.win = null))
     this.win.on('close', event => {
       if (!this.closeable) {
@@ -109,14 +135,15 @@ export default class AppWindow {
   }
 
   public destroy() {
-    this.win.destroy()
+    this.win?.destroy()
   }
 
   public hideWindow = () => {
+    if (!this.win || this.win.isDestroyed()) return
     // Mac 在全屏状态下隐藏，会出现黑屏情况，做特殊处理
     if (is.macOS()) {
       if (this.win.isFullScreen()) {
-        this.win.once('leave-full-screen', () => this.win.hide())
+        this.win.once('leave-full-screen', () => this.win && this.win.hide())
         this.win.setFullScreen(false)
         return
       }
@@ -127,6 +154,7 @@ export default class AppWindow {
   }
 
   public showWindow = () => {
+    if (!this.win || this.win.isDestroyed()) return
     if (!this.win.isVisible()) {
       this.win.show()
     }

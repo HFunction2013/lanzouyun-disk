@@ -71,7 +71,7 @@ function initEvents() {
 
   // 监听渲染进程的检查更新请求
   ipcMain.on('check-update', () => {
-    main.checkForUpdates()
+    main.checkForUpdates().catch(error => console.error('检查更新失败:', error))
   })
 }
 
@@ -85,9 +85,41 @@ function createWindow() {
 }
 
 const loadURL = isDev ? 'http://localhost:3000' : `file://${path.join(__dirname, '..', 'index.html')}`
+
+function escapeHtml(text: string) {
+  return text.replace(/[&<>"']/g, ch => {
+    switch (ch) {
+      case '&':
+        return '&amp;'
+      case '<':
+        return '&lt;'
+      case '>':
+        return '&gt;'
+      case '"':
+        return '&quot;'
+      default:
+        return '&#39;'
+    }
+  })
+}
+
 async function load() {
-  await main.win.loadURL(loadURL)
-  if (isDev) {
-    main.win.webContents.openDevTools({mode: 'bottom'})
+  try {
+    await main.win.loadURL(loadURL)
+    if (isDev) {
+      main.win.webContents.openDevTools({mode: 'bottom'})
+    }
+  } catch (error: any) {
+    console.error('页面加载失败:', error)
+    if (main?.win && !main.win.isDestroyed()) {
+      main.win.show()
+      const message = escapeHtml(`${error?.message || error}`)
+      const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>蓝奏云盘</title></head><body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:sans-serif;color:#333"><h2>页面加载失败</h2><p style="max-width:80%;word-break:break-all;color:#888">${message}</p><button style="padding:6px 16px;cursor:pointer" onclick="location.reload()">重新加载</button></body></html>`
+      try {
+        await main.win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+      } catch (e) {
+        console.error('加载错误页面失败:', e)
+      }
+    }
   }
 }

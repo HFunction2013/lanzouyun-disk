@@ -35,13 +35,14 @@ import {sync} from './store/Sync'
 import {taskLength} from './utils/task'
 import {config} from './store/Config'
 import AuthWrapper from './page/AuthWrapper'
+import {resolveUrl} from '../common/util'
 
 const App = observer(() => {
   const [activeKey, setActiveKey] = useState('1')
   const [webviewKey, setWebviewKey] = useState(1)
 
   const lanzouUrl = config.lanzouUrl
-  const recycleUrl = useMemo(() => (lanzouUrl ? new URL(project.page.recycle, lanzouUrl).href : ''), [lanzouUrl])
+  const recycleUrl = useMemo(() => (lanzouUrl ? resolveUrl(project.page.recycle, lanzouUrl) : ''), [lanzouUrl])
 
   return (
     <Layout>

@@ -110,8 +110,16 @@ export default function Files() {
 
   const listFile = useCallback(
     async (folder_id: FolderId) => {
-      const value = await listener(ls(folder_id), 'ls')
-      setList(value)
+      try {
+        const value = await listener(ls(folder_id), 'ls')
+        setList(value)
+      } catch (error: any) {
+        console.error('获取文件列表失败:', error)
+        setList(prev => ({...prev, text: []}))
+        if (!error?.options) {
+          message.error(error?.message || '获取文件列表失败')
+        }
+      }
     },
     [listener]
   )
