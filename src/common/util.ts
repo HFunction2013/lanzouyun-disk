@@ -195,3 +195,59 @@ export function parseShare(url: string): {url: string; pwd?: string} {
       return prev
     }, null as {url: string; pwd?: string})
 }
+
+/**
+ * 校验并规范化 http(s) 地址，非法值返回空串
+ * originOnly 为 true 时只保留 origin（例如 https://wwn.lanzouf.com）
+ */
+export function normalizeHttpUrl(value: unknown, originOnly = true): string {
+  if (typeof value !== 'string') return ''
+  const trimmed = value.trim()
+  if (!trimmed) return ''
+  try {
+    const url = new URL(trimmed)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return ''
+    return originOnly ? url.origin : url.href
+  } catch (e) {
+    return ''
+  }
+}
+
+/**
+ * 安全地基于 base 构造地址，base 非法时返回空串
+ */
+export function resolveUrl(path: string, base: string): string {
+  try {
+    return new URL(path, base).href
+  } catch (e) {
+    return ''
+  }
+}
+
+/**
+ * 判断页面是否是登录失效后的退出/登录页面
+ */
+export function isLoginPageHtml(html: string): boolean {
+  if (!html) return false
+  if (/<iframe[\s>]/i.test(html)) return false
+  return /accounts\.woozooo\.com\/accounts\.php|action=login|退出中|账号未激活|登录账户|用户登录/.test(html)
+}
+
+/**
+ * 给 Promise 增加超时控制
+ */
+export function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), timeoutMs)
+    promise.then(
+      value => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      error => {
+        clearTimeout(timer)
+        reject(error)
+      }
+    )
+  })
+}
